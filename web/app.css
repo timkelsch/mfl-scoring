@@ -161,7 +161,7 @@ h1 {
 .scores td {
   padding: 7px 10px;
   border-bottom: 1px solid var(--line);
-  text-align: right;
+  text-align: center;
   white-space: nowrap;
 }
 
@@ -185,8 +185,9 @@ h1 {
   cursor: pointer;
   display: inline-block;
   position: relative;
-  padding-right: 11px;
-  text-align: right;
+  /* Equal padding both sides keeps the label centered over the sort arrow's space. */
+  padding: 0 11px;
+  text-align: center;
 }
 
 .scores th button:focus-visible {
