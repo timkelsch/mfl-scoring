@@ -2,71 +2,57 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="light dark" />
     <title>MFL Scoring</title>
-    <link rel="stylesheet" href="./styles.css?3" />
+    <link rel="preconnect" href="https://mfl-scoring.timkelsch.com" crossorigin />
+    <link rel="stylesheet" href="./app.css" />
+    <script src="./app.js" defer></script>
   </head>
   <body>
-    <div class="container">
-      <table class="table" aria-describedby="Scoring Table">
-        <thead class="table-header">
-          <tr>
-            <th id="team_name" title="Franchise Name" class="header__item">
-              <a class="filter__link">Team Name</a>
-            </th>
-            <th id="owner_name" title="Owner Name" class="header__item">
-              <a class="filter__link">Owner</a>
-            </th>
-            <th
-              id="record"
-              title="Overall Wins-Losses-Ties"
-              class="header__item"
-            >
-              <a class="filter__link filter__link--number">Record</a>
-            </th>
-            <th
-              id="fantasy_points"
-              title="Points For (Total Year-to-Date Points Scored)"
-              class="header__item"
-            >
-              <a class="filter__link filter__link--number">Fantasy Points</a>
-            </th>
-            <th
-              id="points_score"
-              title="Championship points awarded based on fantasy points"
-              class="header__item"
-            >
-              <a class="filter__link filter__link--number">Points Score</a>
-            </th>
-            <th
-              id="record_score"
-              title="Championship points awarded based on record"
-              class="header__item"
-            >
-              <a class="filter__link filter__link--number">Record Score</a>
-            </th>
-            <th
-              id="total_score"
-              title="Total Championship Points"
-              class="header__item"
-            >
-              <a class="filter__link filter__link--number">Total Score</a>
-            </th>
-            <th id="allplay_record" title="AllPlay Record" class="header__item">
-              <a class="filter__link filter__link--number">AllPlay Record</a>
-            </th>
-            <th
-              id="allplay_pct"
-              title="AllPlay Percentage"
-              class="header__item"
-            >
-              <a class="filter__link filter__link--number">AllPlay %</a>
-            </th>
-          </tr>
-        </thead>
-        <tbody id="table-content" class="table-content"></tbody>
-      </table>
-    </div>
-    <script src="script.js?13" type="text/javascript"></script>
+    <main class="page">
+      <header class="page-header">
+        <h1>League Championship <span class="stage-badge" id="stage-badge" hidden>Stage</span></h1>
+        <label class="switch" id="live-switch" hidden>
+          <input type="checkbox" role="switch" id="live-toggle" checked />
+          <span class="switch-track" aria-hidden="true"></span>
+          <span class="switch-label">Include week <span id="live-week"></span> scores</span>
+        </label>
+      </header>
+
+      <p class="status" id="status" role="status">Loading scores…</p>
+
+      <div class="table-scroll" id="table-scroll" hidden>
+        <table class="scores">
+          <thead>
+            <tr>
+              <th scope="col" class="team-col">Team</th>
+              <th scope="col" data-sort="record" title="Head-to-head wins-losses-ties">
+                <button type="button">Record</button>
+              </th>
+              <th scope="col" data-sort="pointsFor" title="Total fantasy points scored">
+                <button type="button">Fantasy<br />Points</button>
+              </th>
+              <th scope="col" data-sort="pointScore" title="Championship points awarded for fantasy points">
+                <button type="button">Points<br />Score</button>
+              </th>
+              <th scope="col" data-sort="recordScore" title="Championship points awarded for record">
+                <button type="button">Record<br />Score</button>
+              </th>
+              <th scope="col" data-sort="totalScore" class="total-col" title="Total championship points">
+                <button type="button">Total<br />Score</button>
+              </th>
+              <th scope="col" data-sort="allPlayRecord" title="Record if you played every team every week">
+                <button type="button">AllPlay<br />Record</button>
+              </th>
+              <th scope="col" data-sort="allPlayPct" title="AllPlay winning percentage">
+                <button type="button">AllPlay %</button>
+              </th>
+            </tr>
+          </thead>
+          <tbody id="table-body"></tbody>
+        </table>
+      </div>
+    </main>
   </body>
 </html>

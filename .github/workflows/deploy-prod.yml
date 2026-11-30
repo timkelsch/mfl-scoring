@@ -87,5 +87,9 @@ jobs:
       - name: Publish web assets
         run: |
           echo "Syncing web/ to s3://${{ env.WEB_BUCKET }}"
-          aws s3 sync web/ "s3://${{ env.WEB_BUCKET }}" --region ${{ env.AWS_REGION }}
+          # Without Cache-Control, CloudFront's CachingOptimized policy keeps
+          # files for 24h, so a deploy could take a day to reach users.
+          # Do not add --delete: it would wipe the stage site under stage/.
+          aws s3 sync web/ "s3://${{ env.WEB_BUCKET }}" --region ${{ env.AWS_REGION }} \
+            --cache-control "public, max-age=300"
           echo "✅ Web assets published"

@@ -149,6 +149,9 @@ Resources:
             TargetOriginId: !Sub 'S3-${SubDomain}.${DomainName}-root'
             ViewerProtocolPolicy: 'redirect-to-https'
             ResponseHeadersPolicyId: !Ref ResponseHeadersPolicy
+            FunctionAssociations:
+              - EventType: viewer-request
+                FunctionARN: !GetAtt DirectoryIndexFunction.FunctionMetadata.FunctionARN
         CustomErrorResponses:
           - ErrorCachingMinTTL: 60
             ErrorCode: 404
@@ -180,6 +183,35 @@ Resources:
       Tags:
         - Key: Solution
           Value: ACFS3
+
+  # DefaultRootObject only covers "/". This serves index.html for any other
+  # directory path, e.g. the stage site at /stage/, and adds the trailing
+  # slash to /stage so the page's relative asset paths resolve under it.
+  DirectoryIndexFunction:
+    Type: AWS::CloudFront::Function
+    Properties:
+      Name: !Sub
+        - directory-index-${Name}
+        - Name: !Join ['-', !Split ['.', !Sub '${SubDomain}.${DomainName}']]
+      AutoPublish: true
+      FunctionConfig:
+        Comment: Serve index.html for directory paths
+        Runtime: cloudfront-js-2.0
+      FunctionCode: |
+        function handler(event) {
+          var request = event.request;
+          var uri = request.uri;
+          if (uri.endsWith('/')) {
+            request.uri = uri + 'index.html';
+          } else if (uri === '/stage') {
+            return {
+              statusCode: 301,
+              statusDescription: 'Moved Permanently',
+              headers: { location: { value: '/stage/' } }
+            };
+          }
+          return request;
+        }
 
   OriginAccessControl:
     Type: AWS::CloudFront::OriginAccessControl

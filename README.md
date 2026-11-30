@@ -4,6 +4,8 @@
 
 https://mfl.timkelsch.com
 
+Stage: https://mfl.timkelsch.com/stage/ (the web page from the latest feature-branch push, reading the stage API at https://l2lz9m58l2.execute-api.us-east-1.amazonaws.com/stage/mfl-scoring)
+
 <!-- Stage: https://l2lz9m58l2.execute-api.us-east-1.amazonaws.com/stage/mfl-scoring </br>
 Prod: https://mfl-scoring.timkelsch.com/mfl-scoring -->
 
