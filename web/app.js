@@ -45,6 +45,8 @@ const el = {
 };
 
 const oneDecimal = (n) => Number(n).toFixed(1);
+// Championship points are whole or half points: show "10", "9.5".
+const score = (n) => (Number.isInteger(Number(n)) ? String(Number(n)) : Number(n).toFixed(1));
 const firstName = (name) => String(name || '').trim().split(/\s+/)[0];
 
 function cell(text, className) {
@@ -78,9 +80,9 @@ function rowFor(team) {
     teamCell(team),
     cell(team.Record),
     cell(oneDecimal(team.PointsFor)),
-    cell(oneDecimal(team.PointScore)),
-    cell(oneDecimal(team.RecordScore)),
-    cell(oneDecimal(team.TotalScore), 'total-col'),
+    cell(score(team.PointScore)),
+    cell(score(team.RecordScore)),
+    cell(score(team.TotalScore), 'total-col'),
     cell(team.AllPlayRecord),
     cell(team.AllPlayPercentageString),
   );

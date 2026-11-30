@@ -177,7 +177,7 @@ h1 {
   line-height: 1.2;
   text-transform: uppercase;
   letter-spacing: 0.03em;
-  vertical-align: bottom;
+  vertical-align: middle;
 }
 
 .scores th button {
