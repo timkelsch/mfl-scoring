@@ -15,6 +15,7 @@ env:
   AWS_REGION: ${{ secrets.AWS_REGION }}
   AWS_ACCOUNT: ${{ secrets.AWS_ACCOUNT_ID }}
   ECR_REPOSITORY: mfl-score
+  WEB_BUCKET: mfl.timkelsch.com
 
 jobs:
   deploy-stage:
@@ -139,6 +140,15 @@ jobs:
             --function-version ${{ steps.update-lambda.outputs.VERSION }} \
             --name STAGE \
             --region ${{ env.AWS_REGION }}
+
+      # Runs even when the Lambda image is unchanged, so web-only changes
+      # still reach https://mfl.timkelsch.com/stage/.
+      - name: Publish stage web assets
+        run: |
+          echo "Syncing web/ to s3://${{ env.WEB_BUCKET }}/stage/"
+          aws s3 sync web/ "s3://${{ env.WEB_BUCKET }}/stage/" --region ${{ env.AWS_REGION }} \
+            --cache-control "no-cache"
+          echo "✅ Stage web assets published: https://${{ env.WEB_BUCKET }}/stage/"
 
       - name: Deployment summary
         run: |

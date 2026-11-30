@@ -51,6 +51,8 @@ type League struct {
 	Name       string     `json:"name"`
 	H2H        string     `json:"h2h"`
 	BaseURL    string     `json:"baseURL"`
+
+	LastRegularSeasonWeek string `json:"lastRegularSeasonWeek"`
 }
 
 type Franchises struct {
@@ -142,8 +144,56 @@ func main() {
 	lambda.Start(handler)
 }
 
+// secretCache is created once per Lambda container so the API key is served
+// from memory on warm invocations instead of calling Secrets Manager each time.
+var getSecretCache = sync.OnceValues(func() (*secretcache.Cache, error) {
+	return secretcache.New()
+})
+
+func mflExportURL(query, apiKey string) string {
+	url := MflURL + leagueYear(time.Now()) + "/" + LeagueAPIPath + query + "&" +
+		LeagueIDQuery + "&" + APIOutputTypeQuery
+	log.Println(url)
+	return url + "&APIKEY=" + apiKey
+}
+
+// mflData holds every upstream fetch. All of them run concurrently.
+type mflData struct {
+	league       LeagueResponse
+	leagueErr    error
+	standings    LeagueStandingsResponse
+	standingsErr error
+	live         LiveScoringResponse
+	liveErr      error
+	schedule     ScheduleResponse
+	scheduleErr  error
+	allPlay      []AllPlayTeamStats
+}
+
+func fetchMflData(apiKey string) mflData {
+	var d mflData
+	var wg sync.WaitGroup
+	client := &http.Client{}
+	run := func(f func()) {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			f()
+		}()
+	}
+	run(func() { d.league, d.leagueErr = getFranchiseDetails(client, mflExportURL(LeagueAPIQuery, apiKey)) })
+	run(func() {
+		d.standings, d.standingsErr = getLeagueStandings(client, mflExportURL(LeagueStandingsAPIQuery, apiKey))
+	})
+	run(func() { d.live, d.liveErr = getLiveScoring(client, mflExportURL(LiveScoringAPIQuery, apiKey)) })
+	run(func() { d.schedule, d.scheduleErr = getSchedule(client, mflExportURL(ScheduleAPIQuery, apiKey)) })
+	run(func() { d.allPlay = scrape() })
+	wg.Wait()
+	return d
+}
+
 func handler(request events.APIGatewayProxyRequest) (events.APIGatewayProxyResponse, error) {
-	secretCache, err := secretcache.New()
+	secretCache, err := getSecretCache()
 	if err != nil {
 		return events.APIGatewayProxyResponse{}, err
 	}
@@ -154,110 +204,46 @@ func handler(request events.APIGatewayProxyRequest) (events.APIGatewayProxyRespo
 		return events.APIGatewayProxyResponse{}, err
 	}
 
-	var wg sync.WaitGroup
-	wg.Add(2)
-
-	var franchiseDetails LeagueResponse
-	var leagueStandings LeagueStandingsResponse
-
-	errChan := make(chan error, 2)
-
-	go func() {
-		LeagueAPIURL := MflURL + leagueYear(time.Now()) + "/" + LeagueAPIPath + LeagueAPIQuery + "&" +
-			LeagueIDQuery + "&" + APIOutputTypeQuery + "&APIKEY=" + apiKey
-		// parts := strings.Split(LeagueAPIURL, "&APIKEY=")
-		lengthWithoutAPIKey := len(LeagueAPIURL) - len(apiKey)
-		cleanedURL := LeagueAPIURL[0:lengthWithoutAPIKey]
-		log.Println(cleanedURL)
-		client := &http.Client{}
-		franchiseDetails, err = getFranchiseDetails(client, LeagueAPIURL)
-		if err != nil {
-			errChan <- err
-			return
-		}
-		wg.Done()
-	}()
-
-	go func() {
-		LeagueStandingsAPIURL := MflURL + leagueYear(time.Now()) + "/" + LeagueAPIPath + LeagueStandingsAPIQuery + "&" +
-			LeagueIDQuery + "&" + APIOutputTypeQuery + "&APIKEY=" + apiKey
-		lengthWithoutAPIKey := len(LeagueStandingsAPIURL) - len(apiKey)
-		cleanedURL := LeagueStandingsAPIURL[0:lengthWithoutAPIKey]
-		log.Println(cleanedURL)
-
-		client := &http.Client{}
-		leagueStandings, err = getLeagueStandings(client, LeagueStandingsAPIURL)
-		if err != nil {
-			errChan <- err
-			return
-		}
-		wg.Done()
-	}()
-
-	wg.Wait()
-	close(errChan)
-
-	for err := range errChan {
-		if err != nil {
-			return events.APIGatewayProxyResponse{}, err
-		}
+	data := fetchMflData(apiKey)
+	if data.leagueErr != nil {
+		return events.APIGatewayProxyResponse{}, data.leagueErr
+	}
+	if data.standingsErr != nil {
+		return events.APIGatewayProxyResponse{}, data.standingsErr
 	}
 
 	// Populate the slice of Franchise objects with league standing data
-	franchisesWithStandings, err := associateStandingsWithFranchises(franchiseDetails, leagueStandings)
-	if err != nil {
-		return events.APIGatewayProxyResponse{}, err
-	}
-	populatedHeadToHeadRecords := populateHeadToHeadRecords(franchisesWithStandings)
-
-	// Put teams in order of most fantasy points scored
-	sort.Sort(ByPointsFor{populatedHeadToHeadRecords})
-	// fmt.Printf("%+v \n", populatedHeadToHeadRecords)
-
-	// Assign points to teams based on fantasy points scored, sharing points as necessary when teams tie
-	calculatedPointScore := calculatePointsScore(populatedHeadToHeadRecords)
-
-	// Put teams in order of best head to head record
-	calculatedRecordMagic := calculateRecordMagic(calculatedPointScore)
-	sort.Sort(ByRecordMagic{calculatedRecordMagic})
-
-	// Assign points to teams based on head to head record, sharing points as necessary when teams tie
-	calculatedRecordScore := calculateRecordScore(calculatedRecordMagic)
-
-	// totalScore = points assigned for fantasy points + points assigned for record
-	calculatedTotalScore := calculateTotalScore(calculatedRecordScore)
-
-	allPlayTeamData := scrape()
-	franchisesWithStandingsAndAllplay, err := appendAllPlay(calculatedTotalScore, allPlayTeamData)
+	franchisesWithStandings, err := associateStandingsWithFranchises(data.league, data.standings)
 	if err != nil {
 		return events.APIGatewayProxyResponse{}, err
 	}
 
-	populatedAllPlayRecords := populateAllPlayRecords(franchisesWithStandingsAndAllplay)
-	// fmt.Println("populatedAllPlayRecords: ", populatedAllPlayRecords)
+	franchisesWithAllPlay, err := appendAllPlay(franchisesWithStandings, data.allPlay)
+	if err != nil {
+		return events.APIGatewayProxyResponse{}, err
+	}
 
-	sortedFranchises := sortFranchises(populatedAllPlayRecords)
+	sortedFranchises := scoreFranchises(franchisesWithAllPlay)
 
-	// fmt.Printf("requestContext.DomainName: %v\n", request.RequestContext.DomainName)
-	// fmt.Printf("requestContext.QueryStringParameters: %v\n", request.QueryStringParameters)
-	if outputFormat, exists := request.QueryStringParameters["output"]; exists {
-		if outputFormat == "json" {
-			headers := map[string]string{
-				"content-type":                     "application/json",
-				"Access-Control-Allow-Origin":      "*",
-				"Access-Control-Allow-Credentials": "true",
-			}
-			fmt.Println("headers: ", headers)
-			body, err := json.Marshal(sortedFranchises)
-			if err != nil {
-				panic(err)
-			}
-			return events.APIGatewayProxyResponse{
-				Headers:    headers,
-				Body:       string(body),
-				StatusCode: 200,
-			}, nil
+	if outputFormat, exists := request.QueryStringParameters["output"]; exists && outputFormat == "json" {
+		lastRegularSeasonWeek, _ := strconv.Atoi(data.league.League.LastRegularSeasonWeek)
+		response := ScoringResponse{
+			Franchises: sortedFranchises,
+			Live: buildLiveWeek(sortedFranchises, data.live, data.liveErr, data.schedule, data.scheduleErr,
+				lastRegularSeasonWeek, log.Printf),
 		}
+		body, err := json.Marshal(response)
+		if err != nil {
+			return events.APIGatewayProxyResponse{}, err
+		}
+		return events.APIGatewayProxyResponse{
+			Headers: map[string]string{
+				"content-type":                "application/json",
+				"Access-Control-Allow-Origin": "*",
+			},
+			Body:       string(body),
+			StatusCode: 200,
+		}, nil
 	}
 
 	if strings.Contains(request.RequestContext.DomainName, "execute-api") {
@@ -273,12 +259,30 @@ func handler(request events.APIGatewayProxyRequest) (events.APIGatewayProxyRespo
 	}, nil
 }
 
+// scoreFranchises assigns championship points from fantasy points and
+// head-to-head record, fills the display strings, and returns the teams in
+// final standings order. It reorders franchises in place.
+func scoreFranchises(franchises Franchises) Franchises {
+	// Assign points to teams based on fantasy points scored, sharing points as necessary when teams tie
+	sort.Stable(ByPointsFor{franchises})
+	franchises = calculatePointsScore(franchises)
+
+	// Assign points to teams based on head to head record, sharing points as necessary when teams tie
+	franchises = calculateRecordMagic(franchises)
+	sort.Stable(ByRecordMagic{franchises})
+	franchises = calculateRecordScore(franchises)
+
+	franchises = calculateTotalScore(franchises)
+	franchises = populateHeadToHeadRecords(franchises)
+	franchises = populateAllPlayRecords(franchises)
+
+	return sortFranchises(franchises)
+}
+
 // type Franchises struct { []Franchise }
 
 type ByPointsFor struct{ Franchises }
 type ByRecordMagic struct{ Franchises }
-type ByTotalScore struct{ Franchises }
-type ByAllPlayPercentage struct{ Franchises }
 
 func (f Franchises) Len() int      { return len(f.Franchise) }
 func (f Franchises) Swap(i, j int) { f.Franchise[i], f.Franchise[j] = f.Franchise[j], f.Franchise[i] }
@@ -293,32 +297,19 @@ func (f ByRecordMagic) Less(i, j int) bool {
 	return f.Franchise[j].RecordMagic < f.Franchise[i].RecordMagic
 }
 
-func (f ByTotalScore) Less(i, j int) bool {
-	// Sort descending so j < i
-	return f.Franchise[j].TotalScore < f.Franchise[i].TotalScore
-}
-
-func (f ByAllPlayPercentage) Less(i, j int) bool {
-	// Sort descending so j < i
-	return f.Franchise[j].AllPlayPercentage < f.Franchise[i].AllPlayPercentage
-}
-
+// sortFranchises orders teams by total championship points, then by
+// fantasy points, then by AllPlay percentage (the league's tiebreakers).
 func sortFranchises(teams Franchises) Franchises {
-	// for _, team := range teams.Franchise {
-	// 	fmt.Printf("teamID: %s, totalScore: %g, recordScore: %g, allPlayPct: %g \n\n",
-	// 		team.TeamID, team.TotalScore, team.RecordScore, team.AllPlayPercentage)
-	// 	fmt.Println("")
-	// }
-
-	sort.Sort(ByAllPlayPercentage{teams})
-	sort.Sort(ByPointsFor{teams})
-	sort.Sort(ByTotalScore{teams})
-
-	// for _, team := range teams.Franchise {
-	// 	fmt.Printf("teamID: %s, totalScore: %g, recordScore: %g, allPlayPct: %g \n",
-	// 		team.TeamID, team.TotalScore, team.RecordScore, team.AllPlayPercentage)
-	// 	fmt.Println("")
-	// }
+	sort.SliceStable(teams.Franchise, func(i, j int) bool {
+		a, b := teams.Franchise[i], teams.Franchise[j]
+		if a.TotalScore != b.TotalScore {
+			return a.TotalScore > b.TotalScore
+		}
+		if a.PointsFor != b.PointsFor {
+			return a.PointsFor > b.PointsFor
+		}
+		return a.AllPlayPercentage > b.AllPlayPercentage
+	})
 
 	return teams
 }
@@ -465,7 +456,7 @@ type HTTPClient interface {
 }
 
 func getFranchiseDetails(client HTTPClient, leagueAPIURL string) (LeagueResponse, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), mflAPITimeout)
 	defer cancel()
 
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, leagueAPIURL, http.NoBody)
@@ -498,7 +489,7 @@ func getFranchiseDetails(client HTTPClient, leagueAPIURL string) (LeagueResponse
 }
 
 func getLeagueStandings(client HTTPClient, leagueStandingsAPIURL string) (LeagueStandingsResponse, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), mflAPITimeout)
 	defer cancel()
 
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, leagueStandingsAPIURL, http.NoBody)
@@ -634,7 +625,8 @@ func roundFloat(val float64, precision uint) float64 {
 }
 
 const (
-	dialerTimeout         = 90 * time.Second
+	dialerTimeout         = 2 * time.Second
+	scrapeTimeout         = 3 * time.Second
 	dialerKeepAlive       = 60 * time.Second
 	maxIdleConns          = 100
 	idleConnTimeout       = 90 * time.Second
@@ -656,6 +648,8 @@ func newCollector() *colly.Collector {
 		TLSHandshakeTimeout:   tlsHandshakeTimeout,
 		ExpectContinueTimeout: expectContinueTimeout,
 	})
+	// Stay well inside the Lambda's 5s timeout.
+	c.SetRequestTimeout(scrapeTimeout)
 
 	return c
 }

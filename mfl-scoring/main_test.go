@@ -257,9 +257,9 @@ func TestSortFranchises(t *testing.T) {
 			errorString := "Mismatch in test case %s checking %s for franchise %d: Expected %f, got %f"
 			result := sortFranchises(tc.franchises)
 			for i := range result.Franchise {
-				if result.Franchise[i].TotalScore != tc.expected.Franchise[i].TotalScore {
-					t.Errorf(errorString, tc.name,
-						"TeamID", i, tc.expected.Franchise[i].TeamID, result.Franchise[i].TeamID)
+				if result.Franchise[i].TeamID != tc.expected.Franchise[i].TeamID {
+					t.Errorf("Mismatch in test case %s checking TeamID for franchise %d: Expected %s, got %s",
+						tc.name, i, tc.expected.Franchise[i].TeamID, result.Franchise[i].TeamID)
 				}
 			}
 

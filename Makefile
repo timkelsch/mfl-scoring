@@ -90,4 +90,7 @@ deletewebstack:
 	aws cloudformation delete-stack --stack-name mfl-website --region ${AWS_REGION}
 
 pushwebartifacts:
-	aws s3 cp web s3://${WEB_BUCKET} --recursive --include "*.*"
+	aws s3 sync web s3://${WEB_BUCKET} --cache-control "public, max-age=300"
+
+pushstagewebartifacts:
+	aws s3 sync web s3://${WEB_BUCKET}/stage/ --cache-control "no-cache"
